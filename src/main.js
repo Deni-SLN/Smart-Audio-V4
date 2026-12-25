@@ -77,7 +77,7 @@ audio.onerror=(e)=>{
 const DAY_NAMES=['Min','Sen','Sel','Rab','Kam','Jum','Sab'];
 const PRAYER_NAMES=['Imsak','Subuh','Terbit','Dzuhur','Ashar','Maghrib','Isya'];
 const DEFAULT_PASSWORD='12345678';
-let settings={volume:70,shuffle:false,repeat:false,lat:-6.2088,lng:106.8456,timeOffset:0,prayerOffsets:{Imsak:0,Subuh:0,Terbit:0,Dzuhur:0,Ashar:0,Maghrib:0,Isya:0},adzanSubuhVolume:90,adzanUmumVolume:80,doaVolume:70,doaEnabled:false,playAfterAdzan:false,afterAdzanDelay:10,adzanSubuhTrackId:null,adzanUmumTrackId:null,doaTrackId:null,autoPlay:true,adzanVolumes:{Subuh:90,Dzuhur:80,Ashar:80,Maghrib:80,Isya:80},adzanTracks:{Subuh:null,Dzuhur:null,Ashar:null,Maghrib:null,Isya:null}};
+let settings={volume:70,shuffle:false,repeat:false,lat:-6.2088,lng:106.8456,timeOffset:0,prayerOffsets:{Imsak:0,Subuh:0,Terbit:0,Dzuhur:0,Ashar:0,Maghrib:0,Isya:0},adzanSubuhVolume:90,adzanUmumVolume:80,doaVolume:70,doaEnabled:false,playAfterAdzan:false,afterAdzanDelay:10,adzanSubuhTrackId:null,adzanUmumTrackId:null,doaTrackId:null,autoPlay:true,pauseMusicOnHoliday:true,customHolidays:{},ignoredHolidays:[],adzanVolumes:{Subuh:90,Dzuhur:80,Ashar:80,Maghrib:80,Isya:80},adzanTracks:{Subuh:null,Dzuhur:null,Ashar:null,Maghrib:null,Isya:null}};
 const ADZAN_PRAYERS=['Subuh','Dzuhur','Ashar','Maghrib','Isya'];
 // ========== MEDIA KIND (audio/video) ==========
 // tracks lama tidak punya media_kind -> dianggap 'audio'.
@@ -658,6 +658,7 @@ function loadSettingsUI(){
     if($('playAfterAdzan'))$('playAfterAdzan').checked=settings.playAfterAdzan;
     if($('playAfterAdzanLabel'))$('playAfterAdzanLabel').textContent=settings.playAfterAdzan?'Aktif':'Nonaktif';
     if($('afterAdzanDelay'))$('afterAdzanDelay').value=settings.afterAdzanDelay;
+    if($('pauseHolidayToggle'))$('pauseHolidayToggle').checked=settings.pauseMusicOnHoliday!==false;
     populateAdzanSelectors();
     updateShuffleRepeatBtn();
 }
@@ -706,6 +707,7 @@ function showPage(page){
     if(page==='playlist')renderPlaylists();
     if(page==='upacara'){try{activeUpacaraId=null;}catch{}renderUpacaras();}
     if(page==='jadwal')renderSchedules();
+    if(page==='kalender')renderCalendar();
     if(page==='broadcast'){populateBcSelectors();bcEnsureAdminRealtime();renderBcAdzanBtn();}
     if(page==='sholat'){
         try{ migrateAdzanSettings(); }catch(e){}
@@ -1309,6 +1311,16 @@ function enforceScheduleWindows(now){
     if(!activeScheduleId)return;
     const s=schedules.find(x=>x.id===activeScheduleId);
     if(!s)return;
+    if(isMusicPausedForHoliday(now)){
+        const title=s.title||'Jadwal';
+        const wasPlaying=isPlaying;
+        pausedPosition=0;audio.pause();isPlaying=false;
+        activeScheduleId=null;loopPlaylist=false;stopAfterPlaylist=false;stopAfterCurrentSong=false;
+        currentPlaylist=[];currentPlaylistIndex=-1;
+        updatePlayPauseBtn();renderTracks();renderUpacaras();
+        if(wasPlaying)toast('📅 Tanggal merah — "'+title+'" dijeda otomatis (Adzan tetap aktif)');
+        return;
+    }
     // 1x: jangan paksa stop berdasarkan jam — biarkan lagu selesai natural via audio.onended -> nextTrack().
     // Hanya jadwal Loop yang dipotong tepat di Jam Selesai.
     if(s.loop===false) return;
@@ -2505,6 +2517,17 @@ function renderSchedules(){
     const c=$('scheduleList');
     populateAdzanSelectors();
     const tg=$('autoPlayToggle');if(tg)tg.checked=autoPlayEnabled;
+    const hb=$('scheduleHolidayBanner'), hbt=$('scheduleHolidayBannerText');
+    if(hb&&hbt){
+        const nowCheck=typeof getCorrectedNow==='function'?getCorrectedNow():new Date();
+        const hol=getHolidayForDate(nowCheck);
+        if(isMusicPausedForHoliday(nowCheck)){
+            hbt.textContent=`Hari ini Tanggal Merah (${hol.name}) — Jadwal musik dijeda otomatis. Adzan tetap aktif.`;
+            hb.classList.remove('hidden');
+        }else{
+            hb.classList.add('hidden');
+        }
+    }
     const us=currentUser?.role==='admin'?schedules:schedules.filter(s=>s.owner===currentUser.id);
     if(!us.length){c.innerHTML='<div class="glass-card rounded-xl p-6 text-center text-on-surface-variant"><p class="text-xs">Belum ada jadwal</p></div>';return}
     const sorted=[...us].sort((a,b)=>{
@@ -2733,7 +2756,7 @@ const schedOnceKey=s=>new Date().toDateString()+'|'+(s?.id||'-')+'|'+(s?.start_t
 function checkAutoPlay(now){
     // Boot silent (auto-refresh tengah malam): jangan auto-putar musik beberapa detik agar refresh tidak membunyikan apa pun
     if(_bootSilent&&Date.now()-_bootTime<30000)return;
-    if(!autoPlayEnabled||isPrayerTime||Date.now()<silencedUntil)return;
+    if(!autoPlayEnabled||isPrayerTime||Date.now()<silencedUntil||isMusicPausedForHoliday(now))return;
     const nm=now.getHours()*60+now.getMinutes(),td=now.getDay();
     const ordered=[...schedules].sort((a,b)=>{
         const[ah,am]=(a.start_time||'00:00').split(':').map(Number); const[bh,bm]=(b.start_time||'00:00').split(':').map(Number);
@@ -2897,7 +2920,10 @@ function renderStorageCard(){
 function renderDashboard(){
     renderStorageCard();
     const c=$('activeSchedulesDash');if(!c)return;
-    const now=new Date(),nm=now.getHours()*60+now.getMinutes(),td=now.getDay();
+    const now=typeof getCorrectedNow==='function'?getCorrectedNow():new Date(),nm=now.getHours()*60+now.getMinutes(),td=now.getDay();
+    const holidayPause=isMusicPausedForHoliday(now);
+    const todayHol=getHolidayForDate(now);
+    const holBanner=holidayPause?`<div class="mb-3 rounded-lg border border-rose-200 bg-rose-50/80 dark:bg-rose-950/40 dark:border-rose-800/60 px-3 py-2 flex items-center gap-2 text-xs text-rose-700 dark:text-rose-200"><span class="material-symbols-outlined text-[16px] shrink-0">event_busy</span><span class="truncate"><b>Tanggal Merah (${todayHol.name})</b> — Jadwal musik dijeda, Adzan tetap aktif.</span></div>`:'';
     const isActive=s=>{if(!s.enabled||!s.days.includes(td))return false;const win=scheduleWindow(s);return nm>=win.sM&&nm<win.eM};
     const as=schedules.filter(isActive).sort((a,b)=>{
         const[ah,am]=(a.start_time||'00:00').split(':').map(Number); const[bh,bm]=(b.start_time||'00:00').split(':').map(Number);
@@ -2908,8 +2934,8 @@ function renderDashboard(){
         if(s.source_type==='playlist'){const p=playlists.find(p=>p.id===s.source_id);return p?'Playlist: '+p.name:'Playlist'}
         const u=upacaras.find(u=>u.id===s.source_id);return u?'Upacara: '+u.name:'Upacara';
     };
-    if(!as.length){c.innerHTML='<div class="flex-1 flex flex-col items-center justify-center p-6 border-2 border-dashed border-outline-variant rounded-lg text-on-surface-variant opacity-60"><span class="material-symbols-outlined mb-2">add_task</span><p class="text-xs">Tidak ada jadwal musik aktif</p></div>';}
-    else{c.innerHTML=as.map(s=>{
+    if(!as.length){c.innerHTML=holBanner+'<div class="flex-1 flex flex-col items-center justify-center p-6 border-2 border-dashed border-outline-variant rounded-lg text-on-surface-variant opacity-60"><span class="material-symbols-outlined mb-2">add_task</span><p class="text-xs">Tidak ada jadwal musik aktif</p></div>';}
+    else{c.innerHTML=holBanner+as.map(s=>{
         const playing=isPlaying&&activeScheduleId===s.id;
         const vol=typeof s.volume==='number'?s.volume:100;
         const vIcon=vol==0?'volume_off':(vol<50?'volume_down':'volume_up');
@@ -2973,6 +2999,257 @@ function seekDash(e){
 }
 window.seekDash=seekDash;
 window.playScheduleNow=playScheduleNow;
+
+// ========== KALENDER & LIBUR NASIONAL INDONESIA ==========
+const ID_MONTH_NAMES=['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+const ID_DAY_LONG=['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'];
+// Daftar Hari Libur Nasional Indonesia (fallback offline 2025–2027 + dapat diperbarui online)
+const ID_HOLIDAYS_BUILTIN={
+    // 2025
+    '2025-01-01':'Tahun Baru 2025 Masehi',
+    '2025-01-27':'Isra Mikraj Nabi Muhammad SAW',
+    '2025-01-29':'Tahun Baru Imlek 2576 Kongzili',
+    '2025-03-29':'Hari Suci Nyepi (Tahun Baru Saka 1947)',
+    '2025-03-31':'Hari Raya Idul Fitri 1446 H',
+    '2025-04-01':'Hari Raya Idul Fitri 1446 H',
+    '2025-04-18':'Wafat Yesus Kristus',
+    '2025-04-20':'Kebangkitan Yesus Kristus (Paskah)',
+    '2025-05-01':'Hari Buruh Internasional',
+    '2025-05-12':'Hari Raya Waisak 2569 BE',
+    '2025-05-29':'Kenaikan Yesus Kristus',
+    '2025-06-01':'Hari Lahir Pancasila',
+    '2025-06-06':'Hari Raya Idul Adha 1446 H',
+    '2025-06-27':'Tahun Baru Islam 1447 H',
+    '2025-08-17':'Hari Kemerdekaan Republik Indonesia',
+    '2025-09-05':'Maulid Nabi Muhammad SAW',
+    '2025-12-25':'Kelahiran Yesus Kristus (Hari Natal)',
+    // 2026
+    '2026-01-01':'Tahun Baru 2026 Masehi',
+    '2026-01-16':'Isra Mikraj Nabi Muhammad SAW',
+    '2026-02-17':'Tahun Baru Imlek 2577 Kongzili',
+    '2026-03-19':'Hari Suci Nyepi (Tahun Baru Saka 1948)',
+    '2026-03-20':'Hari Raya Idul Fitri 1447 H',
+    '2026-03-21':'Hari Raya Idul Fitri 1447 H',
+    '2026-04-03':'Wafat Yesus Kristus',
+    '2026-04-05':'Kebangkitan Yesus Kristus (Paskah)',
+    '2026-05-01':'Hari Buruh Internasional',
+    '2026-05-14':'Kenaikan Yesus Kristus',
+    '2026-05-27':'Hari Raya Idul Adha 1447 H',
+    '2026-05-31':'Hari Raya Waisak 2570 BE',
+    '2026-06-01':'Hari Lahir Pancasila',
+    '2026-06-16':'Tahun Baru Islam 1448 H',
+    '2026-08-17':'Hari Kemerdekaan Republik Indonesia',
+    '2026-08-25':'Maulid Nabi Muhammad SAW',
+    '2026-12-25':'Kelahiran Yesus Kristus (Hari Natal)',
+    // 2027
+    '2027-01-01':'Tahun Baru 2027 Masehi',
+    '2027-01-05':'Isra Mikraj Nabi Muhammad SAW',
+    '2027-02-06':'Tahun Baru Imlek 2578 Kongzili',
+    '2027-03-08':'Hari Suci Nyepi (Tahun Baru Saka 1949)',
+    '2027-03-10':'Hari Raya Idul Fitri 1448 H',
+    '2027-03-11':'Hari Raya Idul Fitri 1448 H',
+    '2027-03-26':'Wafat Yesus Kristus',
+    '2027-03-28':'Kebangkitan Yesus Kristus (Paskah)',
+    '2027-05-01':'Hari Buruh Internasional',
+    '2027-05-06':'Kenaikan Yesus Kristus',
+    '2027-05-17':'Hari Raya Idul Adha 1448 H',
+    '2027-05-20':'Hari Raya Waisak 2571 BE',
+    '2027-06-01':'Hari Lahir Pancasila',
+    '2027-06-06':'Tahun Baru Islam 1449 H',
+    '2027-08-15':'Maulid Nabi Muhammad SAW',
+    '2027-08-17':'Hari Kemerdekaan Republik Indonesia',
+    '2027-12-25':'Kelahiran Yesus Kristus (Hari Natal)'
+};
+function formatDateKey(d){
+    const y=d.getFullYear(), m=String(d.getMonth()+1).padStart(2,'0'), day=String(d.getDate()).padStart(2,'0');
+    return `${y}-${m}-${day}`;
+}
+function getNationalHolidaysMap(year){
+    const cached=LS.get('id_holidays_'+year, null);
+    const merged={};
+    for(const [k,v] of Object.entries(ID_HOLIDAYS_BUILTIN)){
+        if(k.startsWith(year+'-')) merged[k]=v;
+    }
+    if(cached&&typeof cached==='object'){
+        for(const [k,v] of Object.entries(cached)){
+            if(k.startsWith(year+'-')&&v) merged[k]=v;
+        }
+    }
+    return merged;
+}
+function getHolidayForDate(date){
+    const d=date instanceof Date?date:new Date(date);
+    const key=formatDateKey(d);
+    const ignored=Array.isArray(settings.ignoredHolidays)?settings.ignoredHolidays:[];
+    if(ignored.includes(key)) return {isHoliday:false,name:'',source:null,key};
+    const custom=settings.customHolidays&&typeof settings.customHolidays==='object'?settings.customHolidays:{};
+    if(custom[key]) return {isHoliday:true,name:custom[key],source:'custom',key};
+    const nat=getNationalHolidaysMap(d.getFullYear());
+    if(nat[key]) return {isHoliday:true,name:nat[key],source:'national',key};
+    return {isHoliday:false,name:'',source:null,key};
+}
+function isMusicPausedForHoliday(now){
+    if(settings.pauseMusicOnHoliday===false) return false;
+    const d=now||(typeof getCorrectedNow==='function'?getCorrectedNow():new Date());
+    return getHolidayForDate(d).isHoliday;
+}
+let _calViewDate=new Date();
+let _calSelectedKey=formatDateKey(new Date());
+function togglePauseMusicOnHoliday(){
+    const el=$('pauseHolidayToggle');
+    settings.pauseMusicOnHoliday=el?!!el.checked:true;
+    saveLocal();
+    renderCalendar();
+    renderSchedules();
+    renderDashboard();
+    toast(settings.pauseMusicOnHoliday?'Jeda musik saat tanggal merah AKTIF (Adzan tetap jalan)':'Jeda musik saat tanggal merah NONAKTIF');
+}
+window.togglePauseMusicOnHoliday=togglePauseMusicOnHoliday;
+async function refreshNationalHolidaysOnline(silent){
+    const year=_calViewDate.getFullYear();
+    try{
+        const res=await fetch(`https://api-harilibur.vercel.app/api?year=${year}`);
+        if(!res.ok) throw new Error('HTTP '+res.status);
+        const list=await res.json();
+        if(!Array.isArray(list)) throw new Error('Format tidak valid');
+        const map={};
+        for(const item of list){
+            if(item&&item.holiday_date&&item.holiday_name&&item.is_national_holiday!==false){
+                const parts=item.holiday_date.split('-');
+                if(parts.length===3){
+                    const norm=`${parts[0]}-${parts[1].padStart(2,'0')}-${parts[2].padStart(2,'0')}`;
+                    map[norm]=item.holiday_name;
+                }
+            }
+        }
+        LS.set('id_holidays_'+year, map);
+        renderCalendar();
+        if(!silent) toast(`Daftar libur nasional ${year} diperbarui (${Object.keys(map).length} hari)`);
+    }catch(e){
+        if(!silent) toast('Menggunakan daftar libur nasional offline ('+(e.message||'offline')+')');
+    }
+}
+window.refreshNationalHolidaysOnline=refreshNationalHolidaysOnline;
+function calPrevMonth(){_calViewDate=new Date(_calViewDate.getFullYear(),_calViewDate.getMonth()-1,1);renderCalendar();}
+function calNextMonth(){_calViewDate=new Date(_calViewDate.getFullYear(),_calViewDate.getMonth()+1,1);renderCalendar();}
+function calGoToday(){
+    const now=typeof getCorrectedNow==='function'?getCorrectedNow():new Date();
+    _calViewDate=new Date(now.getFullYear(),now.getMonth(),1);
+    _calSelectedKey=formatDateKey(now);
+    renderCalendar();
+}
+function calSelectDate(key){_calSelectedKey=key;renderCalendar();}
+function toggleDateHoliday(key){
+    if(!settings.customHolidays||typeof settings.customHolidays!=='object') settings.customHolidays={};
+    if(!Array.isArray(settings.ignoredHolidays)) settings.ignoredHolidays=[];
+    const [y,m,d]=key.split('-').map(Number);
+    const dt=new Date(y,m-1,d);
+    const nat=getNationalHolidaysMap(y);
+    const cur=getHolidayForDate(dt);
+    if(cur.isHoliday){
+        if(cur.source==='custom'){
+            delete settings.customHolidays[key];
+        }else if(cur.source==='national'){
+            if(!settings.ignoredHolidays.includes(key)) settings.ignoredHolidays.push(key);
+        }
+        toast('Tanggal merah dibatalkan untuk '+key);
+    }else{
+        const idx=settings.ignoredHolidays.indexOf(key);
+        if(idx>=0) settings.ignoredHolidays.splice(idx,1);
+        if(!nat[key]){
+            const label=prompt('Nama hari libur / keterangan tanggal merah:', 'Hari Libur Khusus');
+            if(label===null) return;
+            settings.customHolidays[key]=(label.trim()||'Hari Libur Khusus');
+        }
+        toast('Ditandai sebagai tanggal merah: '+key);
+    }
+    saveLocal();
+    renderCalendar();
+    renderSchedules();
+    renderDashboard();
+}
+window.calPrevMonth=calPrevMonth;window.calNextMonth=calNextMonth;window.calGoToday=calGoToday;window.calSelectDate=calSelectDate;window.toggleDateHoliday=toggleDateHoliday;
+function renderCalendar(){
+    const grid=$('calGrid');if(!grid)return;
+    const year=_calViewDate.getFullYear(), month=_calViewDate.getMonth();
+    const title=$('calMonthTitle');
+    if(title) title.textContent=`${ID_MONTH_NAMES[month]} ${year}`;
+    const tg=$('pauseHolidayToggle');
+    if(tg) tg.checked=settings.pauseMusicOnHoliday!==false;
+    const now=typeof getCorrectedNow==='function'?getCorrectedNow():new Date();
+    const todayKey=formatDateKey(now);
+    const todayHol=getHolidayForDate(now);
+    const badge=$('calTodayStatusBadge');
+    if(badge){
+        if(todayHol.isHoliday){
+            badge.textContent='Tanggal Merah: '+todayHol.name;
+            badge.className='text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700';
+        }else{
+            badge.textContent='Hari Biasa (Musik Normal)';
+            badge.className='text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700';
+        }
+    }
+    // Offset mulai Senin: getDay() 0=Min->6, 1=Sen->0, ..., 6=Sab->5
+    const firstDay=new Date(year,month,1);
+    const startOffset=(firstDay.getDay()+6)%7;
+    const daysInMonth=new Date(year,month+1,0).getDate();
+    let cells=[];
+    for(let i=0;i<startOffset;i++){
+        cells.push('<div class="h-14 sm:h-16 rounded-xl bg-slate-50/50 dark:bg-slate-800/30 opacity-40"></div>');
+    }
+    const monthHols=[];
+    for(let day=1;day<=daysInMonth;day++){
+        const d=new Date(year,month,day);
+        const key=formatDateKey(d);
+        const dow=d.getDay();
+        const isSunday=dow===0;
+        const hol=getHolidayForDate(d);
+        const isToday=key===todayKey;
+        const isSel=key===_calSelectedKey;
+        if(hol.isHoliday) monthHols.push({day,dow,key,name:hol.name,source:hol.source});
+        let cls='h-14 sm:h-16 rounded-xl p-1.5 flex flex-col justify-between text-left border transition cursor-pointer ';
+        if(isSel){
+            cls+='ring-2 ring-emerald-500 border-emerald-500 ';
+        }else if(isToday){
+            cls+='border-emerald-400 ';
+        }else{
+            cls+='border-slate-200/80 dark:border-slate-700 ';
+        }
+        if(hol.isHoliday){
+            cls+='bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100/80 ';
+        }else{
+            cls+='bg-white dark:bg-slate-800/70 hover:bg-slate-50 ';
+        }
+        const numCls=hol.isHoliday||isSunday?'text-rose-600 dark:text-rose-400 font-bold':'text-slate-800 dark:text-slate-100 font-semibold';
+        const todayDot=isToday?'<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" title="Hari Ini"></span>':'';
+        const holTag=hol.isHoliday?`<span class="text-[9px] leading-tight text-rose-600 dark:text-rose-300 font-medium truncate w-full">${hol.name}</span>`:'';
+        cells.push(`<button type="button" onclick="calSelectDate('${key}')" class="${cls}" title="${hol.isHoliday?hol.name:key}"><div class="flex items-center justify-between w-full"><span class="text-xs sm:text-sm ${numCls}">${day}</span>${todayDot}</div>${holTag}</button>`);
+    }
+    grid.innerHTML=cells.join('');
+    // Detail tanggal dipilih
+    const det=$('calSelectedDetail');
+    if(det&&_calSelectedKey){
+        const [sy,sm,sd]=_calSelectedKey.split('-').map(Number);
+        const sDate=new Date(sy,sm-1,sd);
+        const sHol=getHolidayForDate(sDate);
+        const dateLabel=`${ID_DAY_LONG[sDate.getDay()]}, ${sd} ${ID_MONTH_NAMES[sm-1]} ${sy}`;
+        const statusHtml=sHol.isHoliday
+            ?`<div class="mt-2 p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-200"><p class="font-bold">${sHol.name}</p><p class="text-[11px] mt-0.5">${sHol.source==='custom'?'Libur Kustom':'Libur Nasional Indonesia'} • Jadwal musik ${settings.pauseMusicOnHoliday!==false?'dijeda':'tetap jalan'}</p></div>`
+            :`<p class="mt-1.5 text-[11px] text-slate-500">Bukan tanggal merah — jadwal musik berjalan sesuai hari aktif.</p>`;
+        const btnLabel=sHol.isHoliday?'Batalkan Tanggal Merah':'Tandai Tanggal Merah';
+        det.innerHTML=`<p class="font-bold text-sm text-slate-900 dark:text-white">${dateLabel}</p>${statusHtml}<button type="button" onclick="toggleDateHoliday('${_calSelectedKey}')" class="mt-3 w-full py-2 px-3 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 text-slate-700 dark:text-slate-200 transition">${btnLabel}</button>`;
+    }
+    // Daftar libur bulan ini
+    const listEl=$('calMonthHolidaysList');
+    if(listEl){
+        if(!monthHols.length){
+            listEl.innerHTML='<p class="text-slate-400 text-[11px]">Tidak ada tanggal merah pada bulan ini.</p>';
+        }else{
+            listEl.innerHTML=monthHols.map(h=>`<button type="button" onclick="calSelectDate('${h.key}')" class="w-full text-left p-2.5 rounded-xl border border-rose-100 dark:border-rose-900/50 bg-rose-50/60 dark:bg-rose-950/30 hover:bg-rose-100/70 transition flex items-start gap-2.5"><span class="px-2 py-0.5 rounded-lg bg-rose-600 text-white font-bold text-[11px] shrink-0">${String(h.day).padStart(2,'0')}</span><div class="min-w-0"><p class="font-semibold text-slate-800 dark:text-slate-100 leading-snug">${h.name}</p><p class="text-[10px] text-slate-500">${ID_DAY_LONG[h.dow]}</p></div></button>`).join('');
+        }
+    }
+}
+window.renderCalendar=renderCalendar;
 
 // ========== INIT ==========
 const isDesktopMode = typeof navigator !== 'undefined' && /Electron/i.test(navigator.userAgent);

@@ -579,6 +579,7 @@
         <li><a href="#" class="nav-item flex items-center gap-3 px-3 py-2.5 text-on-surface-variant hover:bg-gray-50 rounded-lg transition-all text-sm" data-page="playlist"><span class="material-symbols-outlined text-[20px]">queue_music</span>Playlist</a></li>
         <li><a href="#" class="nav-item flex items-center gap-3 px-3 py-2.5 text-on-surface-variant hover:bg-gray-50 rounded-lg transition-all text-sm" data-page="upacara"><span class="material-symbols-outlined text-[20px]">event_repeat</span>Upacara</a></li>
         <li><a href="#" class="nav-item flex items-center gap-3 px-3 py-2.5 text-on-surface-variant hover:bg-gray-50 rounded-lg transition-all text-sm" data-page="jadwal"><span class="material-symbols-outlined text-[20px]">schedule</span>Jadwal Musik</a></li>
+        <li><a href="#" class="nav-item flex items-center gap-3 px-3 py-2.5 text-on-surface-variant hover:bg-gray-50 rounded-lg transition-all text-sm" data-page="kalender"><span class="material-symbols-outlined text-[20px]">calendar_month</span>Kalender</a></li>
         <li><a href="#" class="nav-item flex items-center gap-3 px-3 py-2.5 text-on-surface-variant hover:bg-gray-50 rounded-lg transition-all text-sm" data-page="sholat"><span class="material-symbols-outlined text-[20px]">mosque</span>Sholat</a></li>
             <li id="navBroadcast"><a href="#" class="nav-item flex items-center gap-3 px-3 py-2.5 text-on-surface-variant hover:bg-gray-50 rounded-lg transition-all text-sm" data-page="broadcast"><span class="material-symbols-outlined text-[20px]">cast</span>Broadcast</a></li>
         <li id="navAdmin"><a href="#" class="nav-item flex items-center gap-3 px-3 py-2.5 text-on-surface-variant hover:bg-gray-50 rounded-lg transition-all text-sm" data-page="admin"><span class="material-symbols-outlined text-[20px]">admin_panel_settings</span>Admin</a></li>
@@ -1228,7 +1229,85 @@
                 </div>
                 <label class="auto-toggle"><input type="checkbox" id="autoPlayToggle" onchange="toggleAutoPlay()"><span class="auto-toggle-slider"></span></label>
             </div>
+            <div id="scheduleHolidayBanner" class="hidden mb-4 rounded-xl border border-rose-200 bg-rose-50/90 dark:bg-rose-950/40 dark:border-rose-800/60 p-3.5 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="material-symbols-outlined text-rose-600 dark:text-rose-400 text-[20px] shrink-0">event_busy</span>
+                    <p id="scheduleHolidayBannerText" class="text-xs font-medium text-rose-800 dark:text-rose-200 truncate"></p>
+                </div>
+                <button onclick="showPage('kalender')" class="text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:underline shrink-0">Buka Kalender</button>
+            </div>
             <div id="scheduleList" class="space-y-2.5"></div>
+        </div>
+
+        <!-- KALENDER -->
+        <div class="page" id="page-kalender">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-slate-200 mb-4">
+                <div>
+                    <h2 class="text-xl font-bold text-slate-900 tracking-tight">Kalender &amp; Libur Nasional</h2>
+                    <p class="text-xs text-slate-500 mt-0.5">Kalender dimulai hari Senin dengan penanda tanggal merah Indonesia.</p>
+                </div>
+                <div class="flex items-center gap-2 flex-wrap">
+                    <button class="inline-flex items-center justify-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200/80 transition shadow-2xs" onclick="refreshNationalHolidaysOnline()" title="Perbarui daftar libur nasional dari internet">
+                        <span class="material-symbols-outlined text-[16px]">sync</span>
+                        <span>Perbarui Libur</span>
+                    </button>
+                    <button class="inline-flex items-center justify-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl text-white shadow-sm hover:opacity-95 transition" style="background:#50C878" onclick="calGoToday()">
+                        <span class="material-symbols-outlined text-[16px]">today</span>
+                        <span>Hari Ini</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="glass-card rounded-xl p-3.5 mb-4 flex justify-between items-center gap-4">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-9 h-9 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                        <span class="material-symbols-outlined text-[20px]">event_busy</span>
+                    </div>
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <p class="text-sm font-bold text-slate-900">Jeda Musik saat Tanggal Merah</p>
+                            <span id="calTodayStatusBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">Hari Kerja</span>
+                        </div>
+                        <p class="text-[11px] text-on-surface-variant mt-0.5">Saat tanggal merah / libur nasional, jadwal musik dijeda otomatis. <b>Jadwal Adzan tetap berjalan tanpa jeda.</b></p>
+                    </div>
+                </div>
+                <label class="auto-toggle shrink-0"><input type="checkbox" id="pauseHolidayToggle" onchange="togglePauseMusicOnHoliday()"><span class="auto-toggle-slider"></span></label>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                <div class="lg:col-span-2 glass-card rounded-2xl p-4 sm:p-5">
+                    <div class="flex items-center justify-between gap-2 mb-4">
+                        <button onclick="calPrevMonth()" class="w-9 h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-700 transition" title="Bulan Sebelumnya">
+                            <span class="material-symbols-outlined text-[20px]">chevron_left</span>
+                        </button>
+                        <h3 id="calMonthTitle" class="text-base sm:text-lg font-bold text-slate-900 tracking-tight">Desember 2026</h3>
+                        <button onclick="calNextMonth()" class="w-9 h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-700 transition" title="Bulan Berikutnya">
+                            <span class="material-symbols-outlined text-[20px]">chevron_right</span>
+                        </button>
+                    </div>
+                    <div class="grid grid-cols-7 gap-1.5 text-center mb-2">
+                        <div class="text-[11px] font-bold text-slate-500 py-1">Sen</div>
+                        <div class="text-[11px] font-bold text-slate-500 py-1">Sel</div>
+                        <div class="text-[11px] font-bold text-slate-500 py-1">Rab</div>
+                        <div class="text-[11px] font-bold text-slate-500 py-1">Kam</div>
+                        <div class="text-[11px] font-bold text-slate-500 py-1">Jum</div>
+                        <div class="text-[11px] font-bold text-slate-500 py-1">Sab</div>
+                        <div class="text-[11px] font-bold text-rose-500 py-1">Min</div>
+                    </div>
+                    <div id="calGrid" class="grid grid-cols-7 gap-1.5"></div>
+                </div>
+
+                <div class="space-y-4">
+                    <div class="glass-card rounded-2xl p-4">
+                        <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Detail Tanggal Dipilih</h4>
+                        <div id="calSelectedDetail" class="text-xs text-slate-600">Pilih tanggal pada kalender untuk melihat detail atau menandai tanggal merah.</div>
+                    </div>
+                    <div class="glass-card rounded-2xl p-4">
+                        <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2.5">Libur Nasional Bulan Ini</h4>
+                        <div id="calMonthHolidaysList" class="space-y-2 text-xs"></div>
+                    </div>
+                </div>
+            </div>
         </div>
 
         <!-- SHOLAT -->
