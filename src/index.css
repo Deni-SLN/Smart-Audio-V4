@@ -1,1 +1,21 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@source "../index.html";
+@source "../src/main.js";
+
+@theme {
+    --color-primary: #000000;
+    --color-surface: #ffffff;
+    --color-surface-variant: #f8fafc;
+    --color-on-surface: #0f172a;
+    --color-on-surface-variant: #475569;
+    --color-background: #ffffff;
+    --color-outline: #cbd5e1;
+    --color-outline-variant: #e2e8f0;
+    --font-body: "Inter", sans-serif;
+    --text-display-time: clamp(56px, 11vw, 132px);
+    --text-display-time--line-height: 1;
+    --text-display-time--letter-spacing: -0.02em;
+    --text-display-time--font-weight: 700;
+}
